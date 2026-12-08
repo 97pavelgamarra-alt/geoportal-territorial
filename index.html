@@ -26,12 +26,28 @@ textarea,input{width:100%;padding:8px;border:1px solid #b8c5c8;border-radius:4px
 <div class="box small">Consulta referencial. No sustituye certificación municipal ni levantamiento topográfico oficial.</div>
 </aside><div id="map"></div></main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
 <script>
 const manifest={"zoning_available": ["031A", "031B", "031C", "031D", "031E", "031F", "031G", "031H", "031I", "031J", "031K", "031L", "031M", "031N", "031O", "031P", "031Q", "031R", "031S", "031T", "031U"], "zoning_missing": [], "bounds": {"031A": [-75.2755, -11.9135, -75.23873, -11.86825], "031B": [-75.31228, -11.95868, -75.2755, -11.91343], "031C": [-75.27554, -11.95872, -75.23876, -11.91347], "031D": [-75.31233, -12.0039, -75.27554, -11.95865], "031E": [-75.27559, -12.00394, -75.2388, -11.95868], "031F": [-75.23884, -12.00396, -75.20207, -11.95872], "031G": [-75.31239, -12.04912, -75.27559, -12.00386], "031H": [-75.27564, -12.04915, -75.23884, -12.0039], "031I": [-75.23888, -12.04918, -75.2021, -12.00394], "031J": [-75.20213, -12.0492, -75.16535, -12.00396], "031K": [-75.31244, -12.09433, -75.27564, -12.04908], "031L": [-75.27568, -12.09437, -75.23888, -12.04912], "031M": [-75.23892, -12.0944, -75.20213, -12.04915], "031N": [-75.20217, -12.09442, -75.16538, -12.04918], "031O": [-75.23896, -12.13961, -75.20217, -12.09437], "031P": [-75.2022, -12.13964, -75.16541, -12.0944], "031Q": [-75.16544, -12.13966, -75.12865, -12.09442], "031R": [-75.27577, -12.1848, -75.23896, -12.13955], "031S": [-75.239, -12.18483, -75.2022, -12.13958], "031T": [-75.20224, -12.18485, -75.16544, -12.13961], "031U": [-75.16547, -12.18487, -75.12867, -12.13964], "vial": [-75.42, -12.2758, -75.0132, -11.8303]}, "initial_union": [-75.31244, -12.18487, -75.12865, -11.86825]};
 const map=L.map('map',{zoomControl:true});
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri',maxZoom:19}).addTo(map);
 const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19});
 L.control.scale({imperial:false}).addTo(map);L.control.layers({'Satélite':sat,'Cartografía OSM':osm},{},{position:'bottomright'}).addTo(map);
+const orthoBounds=L.latLngBounds([-12.1161,-75.2682],[-11.9963,-75.157]);
+map.createPane('orthoPane');map.getPane('orthoPane').style.zIndex=250;map.getPane('orthoPane').style.pointerEvents='none';
+const orthoUrl='https://pub-a12eb91ca7aa4581aee2eba95eb34e75.r2.dev/ORTOFOTO_HUANCAYO.pmtiles';
+let ortho=null;
+if(window.pmtiles){
+const archive=new pmtiles.PMTiles(orthoUrl);
+const OrthoLayer=L.GridLayer.extend({createTile:function(coords,done){const tile=document.createElement('img');tile.alt='';tile.setAttribute('role','presentation');archive.getZxy(coords.z,coords.x,coords.y).then(result=>{if(!result){tile.style.visibility='hidden';done(null,tile);return;}const url=URL.createObjectURL(new Blob([result.data],{type:'image/jpeg'}));tile.onload=()=>{URL.revokeObjectURL(url);done(null,tile)};tile.onerror=()=>{URL.revokeObjectURL(url);done(new Error('Tesela no disponible'),tile)};tile.src=url;}).catch(error=>{tile.style.visibility='hidden';done(error,tile)});return tile;}});
+ortho=new OrthoLayer({pane:'orthoPane',tileSize:256,minZoom:11,maxZoom:22,maxNativeZoom:20,bounds:orthoBounds,noWrap:true,attribution:'Ortofoto Huancayo · PVK'});
+}
+sat.options.maxNativeZoom=19;sat.options.maxZoom=22;osm.options.maxNativeZoom=19;osm.options.maxZoom=22;
+map.setMaxZoom(22);
+const orthoToggle=document.createElement('button');orthoToggle.className='tool';orthoToggle.textContent='Mostrar ortofoto';orthoToggle.disabled=!ortho;document.getElementById('heading').parentNode.appendChild(orthoToggle);
+function setOrtho(on){if(!ortho)return;if(on&&!map.hasLayer(ortho))ortho.addTo(map);if(!on&&map.hasLayer(ortho))map.removeLayer(ortho);orthoToggle.textContent=on?'Ocultar ortofoto':'Mostrar ortofoto';}
+orthoToggle.onclick=()=>setOrtho(!map.hasLayer(ortho));
+if(ortho)ortho.on('tileerror',()=>{if(document.getElementById('heading').textContent==='Ortofoto Huancayo')document.getElementById('info').textContent='No se pudo cargar alguna tesela. Comprueba conexión, CORS o disponibilidad de R2.';});
 const u=manifest.initial_union; map.fitBounds([[u[1],u[0]],[u[3],u[2]]]);
 const predios=L.featureGroup().addTo(map), thematic=L.layerGroup().addTo(map), sketch=L.featureGroup().addTo(map);
 proj4.defs('EPSG:32718','+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs');
@@ -44,7 +60,7 @@ function activateTab(name,btn){[...tabsNode.children].forEach(x=>x.classList.rem
 if(name==='Mapa base') info.textContent='Imagen satelital base del área metropolitana de Huancayo.';
 else if(name==='Zonificación'){info.textContent='Cobertura completa incorporada: 21 láminas del PDM (031A–031U).'; for(const code of manifest.zoning_available){const b=manifest.bounds[code]; thematic.addLayer(L.imageOverlay('capas/'+code+'.webp',[[b[1],b[0]],[b[3],b[2]]],{opacity:+opacity.value,interactive:false}))}}
 else if(name==='Sistema vial'){info.textContent='Plano vial rectificado a orientación norte-arriba y escalado con los límites geográficos originales del PDM.'; const b=manifest.bounds.vial; thematic.addLayer(L.imageOverlay('capas/vial.webp',[[b[1],b[0]],[b[3],b[2]]],{opacity:+opacity.value,interactive:false}))}
-else if(name==='Ortofoto Huancayo') info.textContent='La ortofoto ECW aún no está incorporada en esta versión. Requiere conversión a teselas web o GeoTIFF optimizado.';
+else if(name==='Ortofoto Huancayo'){if(ortho){setOrtho(true);info.textContent='Ortofoto Huancayo · resolución original 20 cm/píxel · zoom nativo 11–20. Puedes mantenerla activa al cambiar a zonificación o sistema vial.';if(!map.getBounds().intersects(orthoBounds)||map.getZoom()<11)map.fitBounds(orthoBounds);}else info.textContent='No se pudo inicializar el lector PMTiles.';}
 else info.textContent='Pestaña preparada. Capa cartográfica pendiente de incorporación.'; bringFront();}
 activateTab('Mapa base',tabsNode.children[0]);
 function polyMetrics(rows){let area=0,per=0,edges=[]; for(let i=0;i<rows.length;i++){const a=rows[i],b=rows[(i+1)%rows.length]; area+=a[0]*b[1]-b[0]*a[1]; const d=Math.hypot(a[0]-b[0],a[1]-b[1]); per+=d; edges.push(d)} return {area:Math.abs(area)/2, perimeter:per, edges}}
