@@ -9,7 +9,7 @@ main{display:flex;height:calc(100vh - 107px)}aside{width:345px;overflow:auto;bac
 textarea,input{width:100%;padding:8px;border:1px solid #b8c5c8;border-radius:4px;background:#fff}textarea{height:100px;resize:vertical}.small{font-size:12px;color:#4e6166}.box{background:#fff;border:1px solid #d6e0e1;border-radius:6px;padding:10px;margin-top:10px}.muted{color:#667d83}.ok{color:#0a7a59}.edge{font-size:12px;border-bottom:1px dashed #d5dddd;padding:2px 0}.legend-img{width:100%;border:1px solid #d6e0e1;border-radius:4px;background:#fff}
 @media(max-width:850px){main{flex-direction:column}aside{width:100%;height:44%}}
 #huPanel[hidden]{display:none}#huList{max-height:250px;overflow:auto}#huList button{display:block;width:100%;text-align:left;margin:3px 0;padding:8px;border:1px solid #b8c5c8;border-radius:4px;background:white;color:#164958;cursor:pointer}#huList button[aria-pressed=true]{background:#e2eeee;border-color:#164958}#huPanel input{margin:4px 0 8px}#huLinks a{display:block;margin:6px 0}button:disabled{opacity:.55;cursor:not-allowed}</style></head><body>
-<header><h1>GEOPORTAL TÉCNICO TERRITORIAL – PVK</h1><div class="sub">Huancayo · El Tambo · Gestión territorial, predial y planificación urbana</div></header>
+<header><h1>GEOPORTAL TÉCNICO TERRITORIAL – PVK</h1><div class="sub">Huancayo · El Tambo · Gestión territorial, predial y planificación urbana <span id="pvkRevision" style="white-space:nowrap">· Rev. 1089-R2</span></div></header>
 <nav><button id="panelToggle">« Ocultar consulta</button><div id="tabs"></div></nav>
 <main><aside id="sidebar">
 <div class="box"><h3 style="margin:0 0 8px">Consulta predial UTM</h3><div class="small">WGS84 · Zona 18 Sur (EPSG:32718)</div>
@@ -103,5 +103,12 @@ $('huLocate').onclick=()=>{if(layers[selected]){map.invalidateSize({pan:false});
 $('huRemove').onclick=()=>{if(selected&&!published[selected]&&confirm('¿Quitar el borrador local? No modifica Drive.')){delete drafts[selected];persist();drawAll();select(selected);msg('Borrador eliminado de este navegador.')}};
 $('huExport').onclick=()=>{const features=entries.map(e=>{const d=record(e.id);const f=validFeature(d.feature)?JSON.parse(JSON.stringify(d.feature)):{type:'Feature',geometry:null,properties:{resolucion:e.id,distrito:'El Tambo',estado:'pendiente_georreferenciacion'}};f.properties={...f.properties,resolucion:e.id,resolucion_pdf:e.url,plano_pdf:d.plan||planUrl(e.id)||null,memoria_pdf:d.memo||null,carpetas_drive:(inventoryFolders[e.id]||[]).map(x=>'https://drive.google.com/drive/folders/'+x),estado_inventario:status(e.id)};return f});const blob=new Blob([JSON.stringify({type:'FeatureCollection',features},null,2)],{type:'application/geo+json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='habilitaciones_inventario_el_tambo.geojson';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 drawAll();renderList();
+const requestedHU=new URLSearchParams(window.location.search).get('hu');
+if(requestedHU&&published[requestedHU]&&layers[requestedHU]){
+ const huTab=[...tabsNode.children].find(b=>b.textContent==='Habilitaciones');
+ if(huTab){activateTab('Habilitaciones',huTab);}
+ $('huSearch').value=requestedHU;select(requestedHU);
+ map.invalidateSize({pan:false});map.fitBounds(layers[requestedHU].getBounds(),{padding:[55,55],maxZoom:20,animate:false});
+}
 })();
 </script></body></html>
