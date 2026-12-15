@@ -51,7 +51,7 @@ if(ortho)ortho.on('tileerror',()=>{if(document.getElementById('heading').textCon
 const u=manifest.initial_union; map.fitBounds([[u[1],u[0]],[u[3],u[2]]]);
 const predios=L.featureGroup().addTo(map), thematic=L.layerGroup().addTo(map), sketch=L.featureGroup().addTo(map);
 proj4.defs('EPSG:32718','+proj=utm +zone=18 +south +datum=WGS84 +units=m +no_defs');
-const tabs=['Mapa base','Zonificación','Sistema vial','Clasificación del suelo','Riesgos','Restricciones','Equipamientos','Habilitaciones','Ortofoto Huancayo'];
+const tabs=['Mapa base','Zonificación','Sistema vial','Habilitaciones','Ortofoto Huancayo'];
 const tabsNode=document.getElementById('tabs');
 for(const t of tabs){const b=document.createElement('button');b.textContent=t;b.onclick=()=>activateTab(t,b);tabsNode.appendChild(b)}
 function bringFront(){predios.eachLayer(l=>l.bringToFront&&l.bringToFront());sketch.eachLayer(l=>l.bringToFront&&l.bringToFront())}
