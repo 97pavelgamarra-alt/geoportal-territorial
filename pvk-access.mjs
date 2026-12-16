@@ -24,22 +24,55 @@ export default {async fetch(req,env){
    let pass;try{pass=new URLSearchParams(await body(req)).get("secret")}catch{return blocked()}
    if(!await adminOK(secret,pass))return html("Acceso denegado","<p>Clave administrativa incorrecta.</p><a href='/__pvk/admin'>Volver</a>",403);
    const {token,exp}=await sign(secret),link=url.origin+"/__pvk/invitacion#"+token;
-   return html("Invitación generada","<label for='link'>Enlace para compartir</label><textarea id='link' readonly>"+link+"</textarea><button onclick=\"navigator.clipboard.writeText(document.getElementById('link').value)\">Copiar enlace</button><p>Vence: "+new Date(exp*1000).toLocaleString("es-PE",{timeZone:"America/Lima"})+" (hora de Perú).</p><a href='/__pvk/admin'>Generar otro enlace</a>");
+   return html("Invitación generada","<label for='link'>Enlace para compartir</label><textarea id='link' readonly>"+link+"</textarea><button onclick=\"const field=document.getElementById('link');field.select();navigator.clipboard.writeText(field.value).then(()=>this.textContent='Enlace copiado',()=>this.textContent='Presiona Ctrl + C para copiar')\">Copiar enlace</button><p>Vence: "+new Date(exp*1000).toLocaleString("es-PE",{timeZone:"America/Lima"})+" (hora de Perú).</p><a href='/__pvk/admin'>Generar otro enlace</a>");
  }
- if(path==="/__pvk/invitacion"&&req.method==="GET")return html("Abriendo invitación","<p id='state'>Comprobando vigencia del enlace…</p><script>(async()=>{const t=location.hash.slice(1);history.replaceState(null,'',location.pathname);try{if(!t)throw Error();const r=await fetch('/__pvk/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:t})});if(!r.ok)throw Error();location.replace('/')}catch{document.getElementById('state').textContent='Invitación inválida o vencida. Solicita un nuevo enlace.'}})()</script>");
- if(path==="/__pvk/redeem"){
+ if(path==="/__pvk/invitacion"&&req.method==="GET"){
+   return html("Abriendo invitación",`
+    <p id="state">Comprobando el enlace…</p>
+    <form method="post" action="/__pvk/abrir" id="openDemo">
+      <input type="hidden" name="token">
+      <button hidden>Continuar al mapa</button>
+    </form>
+    <noscript>Activa JavaScript para abrir el visor.</noscript>
+    <script>
+      const token=location.hash.slice(1), form=document.getElementById('openDemo');
+      history.replaceState(null,'',location.pathname);
+      if(!token || token.length>700 || !/^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]{43}$/.test(token)){
+        document.getElementById('state').textContent='Enlace incompleto. Vuelve a abrir la invitación original con todo el contenido después del signo #.';
+      }else{
+        form.elements.token.value=token;
+        form.querySelector('button').hidden=false;
+        form.requestSubmit();
+      }
+    </script>`);
+ }
+ if(path==="/__pvk/abrir"||path==="/__pvk/redeem"){
    if(req.method!=="POST"||!sameOrigin(req,url))return blocked();
-   let t;try{t=JSON.parse(await body(req)).token}catch{return blocked()}
-   const p=await valid(secret,t);if(!p)return blocked();
-   return safe(new Response("OK",{headers:{"Set-Cookie":COOKIE+"="+t+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+Math.max(0,p.exp-Math.floor(Date.now()/1000))}}));
+   const navigate=path==="/__pvk/abrir";
+   let t;
+   try{
+     const data=await body(req);
+     t=navigate?new URLSearchParams(data).get('token'):JSON.parse(data).token;
+   }catch{return blocked()}
+   const p=await valid(secret,t);
+   if(!p)return html("Invitación inválida o vencida","<p>Solicita al administrador un enlace nuevo y ábrelo completo.</p>",403);
+   const headers=new Headers();
+   headers.set("Set-Cookie",COOKIE+"="+t+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age="+Math.max(0,p.exp-Math.floor(Date.now()/1000)));
+   if(navigate)headers.set("Location","/?pvk=entrada");
+   return safe(new Response(navigate?null:"OK",{status:navigate?303:200,headers}));
  }
+ if(path==="/__pvk/vencido")return html("Invitación vencida","<p>Solicita un enlace nuevo al administrador.</p>",403);
  if(path.startsWith("/__pvk/"))return blocked();
  if(req.method!=="GET"&&req.method!=="HEAD")return blocked();
- const p=await valid(secret,cookie(req));if(!p)return blocked();
+ const p=await valid(secret,cookie(req));
+ if(!p&&path==='/'&&url.searchParams.get('pvk')==='entrada'){
+   return html("No se pudo iniciar la sesión","<p>PVK aceptó la invitación, pero no recibió una sesión válida al abrir el mapa. Permite las cookies de este sitio y vuelve a abrir el enlace original en Chrome o Edge.</p>",403);
+ }
+ if(!p)return blocked();
  const h=new Headers(req.headers);h.delete("If-None-Match");h.delete("If-Modified-Since");
  const res=await env.ASSETS.fetch(new Request(req,{headers:h}));
  if(req.method==="GET"&&res.ok&&(res.headers.get("Content-Type")||"").includes("text/html")){
-   const script="<script>(()=>{const end="+(p.exp*1000)+";const stop=()=>{if(Date.now()>=end)location.replace('/__pvk/vencido')};stop();setInterval(stop,1000);document.addEventListener('visibilitychange',stop)})()</script>";
+   const script="<script>(()=>{if(location.search==='?pvk=entrada')history.replaceState(null,'','/');const end=Date.now()+"+Math.max(0,p.exp*1000-Date.now())+";const stop=()=>{if(Date.now()>=end)location.replace('/__pvk/vencido')};stop();setInterval(stop,1000);document.addEventListener('visibilitychange',stop)})()</script>";
    return safe(new HTMLRewriter().on("head",{element(e){e.append(script,{html:true})}}).transform(res));
  }
  return safe(res);
