@@ -26,7 +26,7 @@ textarea,input{width:100%;padding:8px;border:1px solid #b8c5c8;border-radius:4px
 .closeSheet{float:right}.profileFrame{overflow:auto;border:1px solid #d7e3e3;margin-bottom:10px}.profileFrame img{display:block;width:100%;cursor:zoom-in}.profileFrame img.wide{width:auto;cursor:zoom-out}
 @media(max-width:850px){.roadList{max-height:24vh}#sheetDialog{padding:14px}}
 .roadPop{font:14px/1.4 Arial;color:#173e49;min-width:196px}.roadPop>strong{font-size:16px}.roadPop section{border-top:1px solid #cbdcd9;margin-top:8px;padding-top:7px}.roadPop small{display:block;margin:4px 0;font-size:12px}.roadPop button{display:block;width:100%;border:0;background:#164958;color:white;font-weight:bold;border-radius:6px;padding:10px;cursor:pointer;margin-top:7px}.roadPop button:hover{background:#00736c}</style></head><body>
-<header><h1>Sistema de Inteligencia y Gestión Territorial Urbano-Rural</h1><div class="sub">Huancayo · El Tambo · Gestión territorial, predial y planificación urbana <span id="pvkRevision" style="white-space:nowrap">· Rev. HU-240 · Rótulos PDM v3</span></div></header>
+<header><h1>Sistema de Inteligencia y Gestión Territorial Urbano-Rural</h1><div class="sub">Huancayo · El Tambo · Gestión territorial, predial y planificación urbana <span id="pvkRevision" style="white-space:nowrap">· Rev. HU-240 · Manzanas HD v4</span></div></header>
 <nav><button id="panelToggle">« Ocultar consulta</button><div id="tabs"></div></nav>
 <dialog id="sheetDialog" aria-label="Sección vial del PDM"></dialog><main><aside id="sidebar"><section id="roadBox" hidden></section>
 <div class="box"><h3 style="margin:0 0 8px">Consulta predial UTM</h3><div class="small">WGS84 · Zona 18 Sur (EPSG:32718)</div>
@@ -39,6 +39,9 @@ textarea,input{width:100%;padding:8px;border:1px solid #b8c5c8;border-radius:4px
 <div class="box"><h3 id="heading" style="margin:0 0 8px">Mapa base</h3><div id="info" class="small">Imagen satelital de referencia.</div>
 <div style="margin-top:8px"><label class="small">Transparencia de capa temática</label><input id="opacity" type="range" min="0" max="1" step="0.05" value="0.72"></div>
 <div id="zoneControls" hidden style="margin:8px 0">
+<label><input type="checkbox" id="pdmHD" checked style="width:auto"> Manzanas en alta resolución</label>
+<div class="small" id="pdmStatus" style="margin:5px 0"></div>
+<button class="tool" id="pdmSolid" style="margin-bottom:8px">Ver colores al 100 %</button>
 <div style="display:flex;gap:15px;font-size:14px"><label><input id="zoneSt" style="width:auto" type="checkbox" checked> Calles</label><label><input id="zoneUse" style="width:auto" type="checkbox" checked> Códigos</label></div>
 <button id="zoneZoom" class="tool primary" style="margin:8px 0">Ampliar para leer</button><div class="small" id="zoneHint"></div></div>
 <div id="legendWrap" style="display:none;margin-top:8px"><img class="legend-img" src="capas/leyenda_zonificacion.webp" alt="Leyenda de zonificación"></div></div>
@@ -272,10 +275,71 @@ const tabs=['Mapa base','Zonificación','Vías primarias','Vías locales','Gesti
 const tabsNode=document.getElementById('tabs');
 for(const t of tabs){const b=document.createElement('button');b.textContent=t;b.onclick=()=>activateTab(t,b);tabsNode.appendChild(b)}
 function bringFront(){predios.eachLayer(l=>l.bringToFront&&l.bringToFront());sketch.eachLayer(l=>l.bringToFront&&l.bringToFront())}
-const opacity=document.getElementById('opacity'); opacity.oninput=()=>thematic.eachLayer(l=>l.setOpacity?l.setOpacity(+opacity.value):l.setStyle(l instanceof L.Polygon?{opacity:+opacity.value,fillOpacity:.52*opacity.value}:{opacity:+opacity.value}));
-function activateTab(name,btn){zControl.hidden=name!=='Zonificación';zRedraw();[...tabsNode.children].forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById('heading').textContent=name;document.getElementById('legendWrap').style.display=name==='Zonificación'?'block':'none';map.closePopup();thematic.clearLayers();roadLayer.clearLayers();roadBox.replaceChildren();roadBox.hidden=!['Vías primarias','Vías locales','Gestión de riesgos'].includes(name);if(!roadBox.hidden){openPanel();if(name==='Vías primarias'&&map.getZoom()<13)map.setView([-12.044,-75.225],14,{animate:false})}else document.getElementById('sidebar').scrollTop=0;document.getElementById('huPanel').hidden=name!=='Habilitaciones';const info=document.getElementById('info');
+// PDM 031A–U. Mosaicos WebP sin pérdida del marco original, 8 × 10 teselas por hoja.
+// Cada registro contiene la longitud uint32 little-endian seguida de la tesela.
+const pdmHD=(()=>{
+ const pane=map.createPane('pdmColor');
+ pane.style.cssText='z-index:340;pointer-events:none';
+ const W=8188,H=10236,S=1024,cache=new Map(),tiles=new Map(),active=new Map();
+ const status=document.getElementById('pdmStatus'),enabled=document.getElementById('pdmHD');
+ function load(code){
+  const abort=new AbortController();
+  active.set(code,abort);
+  fetch('capas/hd/'+code+'.bin',{signal:abort.signal}).then(r=>{
+    if(!r.ok)throw Error(r.status);
+    return r.arrayBuffer()
+  }).then(bytes=>{
+    if(active.get(code)!==abort)return;
+    const data=new DataView(bytes),parts=[];let pos=0;
+    for(let i=0;i<80;i++){
+      const n=data.getUint32(pos,true);pos+=4;
+      if(n<12||pos+n>bytes.byteLength||data.getUint32(pos)!==0x52494646||data.getUint32(pos+8)!==0x57454250)throw Error('Archivo no válido');
+      parts.push(new Uint8Array(bytes,pos,n));pos+=n
+    }
+    if(pos!==bytes.byteLength)throw Error('Longitud incorrecta');
+    cache.set(code,parts)
+  }).catch(()=>{if(active.get(code)===abort)cache.set(code,null)})
+  .finally(()=>{if(active.get(code)===abort){active.delete(code);refresh()}})
+ }
+ function refresh(){
+  const on=!zControl.hidden&&enabled.checked&&map.getZoom()>=16;
+  const view=map.getBounds(),keep=new Set(),need=new Set(),missing=[];
+  pane.style.opacity=opacity.value;
+  if(on)for(const code of manifest.zoning_available){
+    const [w,s,e,n]=manifest.bounds[code];
+    if(!view.intersects([[s,w],[n,e]]))continue;
+    need.add(code);
+    if(!cache.has(code)){if(!active.has(code))load(code);continue}
+    const parts=cache.get(code);
+    if(!parts){missing.push(code);continue}
+    const tl=map.project([n,w],20),br=map.project([s,e],20);
+    const ll=(x,y)=>map.unproject([tl.x+(br.x-tl.x)*Math.min(x*S,W)/W,tl.y+(br.y-tl.y)*Math.min(y*S,H)/H],20);
+    for(let y=0;y<10;y++)for(let x=0;x<8;x++){
+      const key=code+':'+(8*y+x),bounds=L.latLngBounds(ll(x,y),ll(x+1,y+1));
+      if(!view.intersects(bounds))continue;
+      keep.add(key);
+      if(tiles.has(key))continue;
+      const url=URL.createObjectURL(new Blob([parts[8*y+x]],{type:'image/webp'}));
+      const layer=L.imageOverlay(url,bounds,{pane:'pdmColor',interactive:false,zIndex:3});
+      layer.on('error',()=>{if(tiles.has(key)){cache.set(code,null);refresh()}});
+      tiles.set(key,{layer,url});layer.addTo(map)
+    }
+  }
+  for(const [k,t] of tiles)if(!keep.has(k)){tiles.delete(k);t.layer.remove();URL.revokeObjectURL(t.url)}
+  for(const [code,a] of active)if(!need.has(code)){active.delete(code);a.abort()}
+  for(const code of cache.keys())if(!need.has(code)&&(!cache.get(code)||cache.size>5))cache.delete(code);
+  status.textContent=!enabled.checked?'Vista general':!on?'Detalle a partir del zoom 16':missing.length?'Vista general en '+missing.join(', ')+'. Desmarca y vuelve a marcar para reintentar.':active.size?'Cargando manzanas…':tiles.size?'Manzanas en alta resolución · '+[...need].join(', '):'Fuera de cobertura'
+ }
+ enabled.onchange=refresh;
+ document.getElementById('pdmSolid').onclick=()=>{opacity.value=1;opacity.oninput()};
+ map.on('moveend resize',refresh);
+ return {refresh,pane}
+})();
+
+const opacity=document.getElementById('opacity'); opacity.oninput=()=>!zControl.hidden?(pdmHD.pane.style.opacity=opacity.value):thematic.eachLayer(l=>l.setOpacity?l.setOpacity(+opacity.value):l.setStyle(l instanceof L.Polygon?{opacity:+opacity.value,fillOpacity:.52*opacity.value}:{opacity:+opacity.value}));
+function activateTab(name,btn){zControl.hidden=name!=='Zonificación';zRedraw();[...tabsNode.children].forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById('heading').textContent=name;document.getElementById('legendWrap').style.display=name==='Zonificación'?'block':'none';map.closePopup();thematic.clearLayers();pdmHD.refresh();roadLayer.clearLayers();roadBox.replaceChildren();roadBox.hidden=!['Vías primarias','Vías locales','Gestión de riesgos'].includes(name);if(!roadBox.hidden){openPanel();if(name==='Vías primarias'&&map.getZoom()<13)map.setView([-12.044,-75.225],14,{animate:false})}else document.getElementById('sidebar').scrollTop=0;document.getElementById('huPanel').hidden=name!=='Habilitaciones';const info=document.getElementById('info');
 if(name==='Mapa base') info.textContent='Imagen satelital base del área metropolitana de Huancayo.';
-else if(name==='Zonificación'){info.textContent='PDM · 031A–031U. Rótulos vectoriales sobre el plano original.'; for(const code of manifest.zoning_available){const b=manifest.bounds[code]; thematic.addLayer(L.imageOverlay('capas/'+code+'.webp',[[b[1],b[0]],[b[3],b[2]]],{opacity:+opacity.value,interactive:false}))}}
+else if(name==='Zonificación'){info.textContent='PDM · 031A–031U. Manzanas del plano original y rótulos vectoriales.'; for(const code of manifest.zoning_available){const b=manifest.bounds[code]; thematic.addLayer(L.imageOverlay('capas/'+code+'.webp',[[b[1],b[0]],[b[3],b[2]]],{pane:'pdmColor',opacity:1,interactive:false}))}}
 else if(name==='Vías locales'){info.textContent='Antecedentes documentales de las habilitaciones urbanas.';localPanel()}
 else if(name==='Gestión de riesgos'){info.textContent='Inventario distrital de puntos críticos.';riskPanel()}
 else if(name==='Vías primarias'){primaryPanel();info.textContent='Red referencial extraída de los planos 023-A y 023-B con la posición del DWG. Puede haber discontinuidades. No define límites de propiedad ni alineamientos oficiales.'}
